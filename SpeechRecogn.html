@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TTS Python (Pyodide)</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 550px;
+            margin: 30px auto;
+            padding: 0 16px;
+            background-color: #f4f4f9;
+            text-align: center;
+        }
+        textarea {
+            width: 100%;
+            height: 180px;
+            padding: 12px;
+            font-size: 1.15rem;
+            font-family: inherit;
+            border: 2px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+        textarea:focus {
+            outline: none;
+            border-color: #1a73e8;
+        }
+        button#btnTalk {
+            margin-top: 16px;
+            width: 100%;
+            padding: 16px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            background-color: #1a73e8;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+        button#btnTalk:disabled {
+            background-color: #aaa;
+            cursor: not-allowed;
+        }
+        button#btnTalk:active:not(:disabled) {
+            background-color: #1557b0;
+            transform: translateY(2px);
+        }
+        #statut {
+            color: #555;
+            font-size: 0.95rem;
+            margin-bottom: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Synthèse Vocale Python</h2>
+    <p id="statut">Chargement de Python...</p>
+
+    <textarea id="textEdit" placeholder="Écrivez votre texte ici...">Bonjour ! Python parle directement depuis le navigateur.</textarea>
+    <button id="btnTalk" disabled>🔊 Talk</button>
+
+    <script>
+        const host = window.location.hostname;
+        const isLocal = (host === "localhost" || host === "127.0.0.1" || host === "");
+        const baseURL = isLocal
+            ? "./pyodide/"
+            : "https://cdn." + "jsdelivr.net/pyodide/v0.27.5/full/";
+
+        const scriptTag = document.createElement("script");
+        scriptTag.src = baseURL + "pyodide.js";
+        scriptTag.onload = async () => {
+            let pyodide = await loadPyodide({ indexURL: baseURL });
+            pyodide.runPython(document.getElementById("code-python").textContent);
+        };
+        document.head.appendChild(scriptTag);
+    </script>
+
+    <!-- LOGIQUE PYTHON PUR -->
+    <script type="text/python" id="code-python">
+        import re
+        import js
+        from pyodide.ffi import create_proxy
+
+        text_edit = js.document.getElementById("textEdit")
+        btn_talk  = js.document.getElementById("btnTalk")
+        statut    = js.document.getElementById("statut")
+
+        def talk(event):
+            texte = text_edit.value.strip()
+            if not texte:
+                return
+
+            # Coupe la lecture précédente si un texte est déjà en cours
+            js.window.speechSynthesis.cancel()
+
+            # Découpe par phrases en Python (évite la coupure des 15s sur Chrome)
+            phrases = [p.strip() for p in re.split(r'(?<=[.!?])\s+|\n+', texte) if p.strip()]
+
+            for phrase in phrases:
+                enonce = js.SpeechSynthesisUtterance.new(phrase)
+                enonce.lang = "fr-FR"
+                js.window.speechSynthesis.speak(enonce)
+
+        btn_talk.addEventListener("click", create_proxy(talk))
+        btn_talk.disabled = False
+        statut.textContent = "Python prêt !"
+    </script>
+
+</body>
+</html>

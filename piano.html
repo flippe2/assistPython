@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gamme Musicale 100% Python (Pyodide)</title>
+    <!-- Chargement officiel de Pyodide -->
+    <script src="./pyodide/pyodide.js"></script>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            text-align: center;
+            max-width: 550px;
+            margin: 30px auto;
+            padding: 0 16px;
+            background-color: #f4f4f9;
+        }
+        #piano {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+            margin: 24px 0;
+        }
+        button.note {
+            width: 75px;
+            height: 140px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            background: white;
+            border: 2px solid #ccc;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            touch-action: manipulation;
+        }
+        button.note:active {
+            background-color: #1a73e8;
+            color: white;
+            transform: translateY(3px);
+        }
+        button#btnMystere {
+            padding: 14px 24px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            background-color: #28a745;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        #info { font-size: 1.1rem; font-weight: bold; margin-top: 18px; color: #1a73e8; }
+    </style>
+</head>
+<body>
+
+    <h2>Do Ré Mi Fa Sol en Python pur</h2>
+    <p id="statut">Chargement de Python en cours...</p>
+
+    <div id="piano"></div>
+
+    <button id="btnMystere" disabled>🎲 Jouer une note au hasard (random)</button>
+    <p id="info"></p>
+
+    <script>
+        async function start() {
+            let pyodide = await loadPyodide({
+                indexURL: "./pyodide/"
+            });
+            pyodide.runPython(document.getElementById("code-python").textContent);
+        }
+        start();
+    </script>
+
+    <!-- VOTRE LOGIQUE EN PYTHON PUR -->
+    <script type="text/python" id="code-python">
+        import random
+        import js
+        from pyodide.ffi import create_proxy
+
+        NOTES = [
+            ("Do",  261.63),
+            ("Ré",  293.66),
+            ("Mi",  329.63),
+            ("Fa",  349.23),
+            ("Sol", 392.00),
+        ]
+
+        audio_ctx = None
+
+        def jouer_frequence(freq, duree=0.5):
+            global audio_ctx
+            if audio_ctx is None:
+                AudioContext = getattr(js.window, "AudioContext", None) or js.window.webkitAudioContext
+                audio_ctx = AudioContext.new()
+            if audio_ctx.state == "suspended":
+                audio_ctx.resume()
+
+            maintenant = audio_ctx.currentTime
+            osc = audio_ctx.createOscillator()
+            gain = audio_ctx.createGain()
+
+            osc.type = "triangle"
+            osc.frequency.setValueAtTime(freq, maintenant)
+
+            gain.gain.setValueAtTime(0.001, maintenant)
+            gain.gain.exponentialRampToValueAtTime(0.35, maintenant + 0.03)
+            gain.gain.exponentialRampToValueAtTime(0.001, maintenant + duree)
+
+            osc.connect(gain)
+            gain.connect(audio_ctx.destination)
+
+            osc.start(maintenant)
+            osc.stop(maintenant + duree)
+
+        # Création des boutons Do, Ré, Mi, Fa, Sol depuis Python
+        piano_div = js.document.getElementById("piano")
+
+        for nom, freq in NOTES:
+            btn = js.document.createElement("button")
+            btn.className = "note"
+            btn.textContent = nom
+
+            # Astuce Python classique : f=freq, n=nom pour figer les valeurs dans la boucle
+            def au_clic(event, f=freq, n=nom):
+                event.preventDefault()
+                jouer_frequence(f)
+                js.document.getElementById("info").textContent = f"Note jouée : {n}"
+
+            btn.addEventListener("pointerdown", create_proxy(au_clic))
+            piano_div.appendChild(btn)
+
+        # Exemple avec la bibliothèque standard random
+        def note_au_hasard(event):
+            nom, freq = random.choice(NOTES)
+            jouer_frequence(freq, 0.7)
+            js.document.getElementById("info").textContent = f"Note aléatoire tirée par Python : {nom}"
+
+        btn_mystere = js.document.getElementById("btnMystere")
+        btn_mystere.addEventListener("click", create_proxy(note_au_hasard))
+        btn_mystere.disabled = False
+
+        js.document.getElementById("statut").textContent = "Python prêt ! Touchez une note."
+    </script>
+
+</body>
+</html>

@@ -93,7 +93,7 @@
         const isLocal = (host === "localhost" || host === "127.0.0.1" || host === "");
         const baseURL = isLocal
             ? "./pyodide/"
-            : "https://jsdelivr.net";
+            : "https://cdn." + "jsdelivr.net/pyodide/v0.27.5/full/";
 
         logDebug(`Hôte détecté : "${host || 'fichier local'}" -> Mode ${isLocal ? "LOCAL" : "EN LIGNE (CDN)"}`);
         logDebug(`Source Pyodide : ${baseURL}pyodide.js`);

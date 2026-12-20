@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TTS Python (Pyodide)</title>
+    <title>Reconnaissance Vocale Python (Pyodide)</title>
     <style>
         body {
             font-family: system-ui, sans-serif;
@@ -13,9 +13,14 @@
             background-color: #f4f4f9;
             text-align: center;
         }
+        #statut {
+            color: #555;
+            font-size: 0.95rem;
+            margin-bottom: 12px;
+        }
         textarea {
             width: 100%;
-            height: 180px;
+            height: 200px;
             padding: 12px;
             font-size: 1.15rem;
             font-family: inherit;
@@ -28,41 +33,48 @@
             outline: none;
             border-color: #1a73e8;
         }
-        button#btnTalk {
-            margin-top: 16px;
-            width: 100%;
+        #interim {
+            min-height: 24px;
+            margin: 8px 0;
+            font-style: italic;
+            color: #666;
+            font-size: 0.95rem;
+            text-align: left;
+        }
+        .buttons {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+        button {
+            flex: 1;
             padding: 16px;
-            font-size: 1.2rem;
+            font-size: 1.15rem;
             font-weight: bold;
-            background-color: #1a73e8;
             color: white;
             border: none;
             border-radius: 8px;
             cursor: pointer;
             touch-action: manipulation;
         }
-        button#btnTalk:disabled {
-            background-color: #aaa;
-            cursor: not-allowed;
-        }
-        button#btnTalk:active:not(:disabled) {
-            background-color: #1557b0;
-            transform: translateY(2px);
-        }
-        #statut {
-            color: #555;
-            font-size: 0.95rem;
-            margin-bottom: 14px;
-        }
+        #btnMic { background-color: #28a745; }
+        #btnMic.listening { background-color: #d93025; }
+        #btnClear { background-color: #6c757d; flex: 0.35; }
+        button:disabled { background-color: #aaa; cursor: not-allowed; }
     </style>
 </head>
 <body>
 
-    <h2>Synthèse Vocale Python</h2>
+    <h2>Dictée Vocale en Python pur</h2>
     <p id="statut">Chargement de Python...</p>
 
-    <textarea id="textEdit" placeholder="Écrivez votre texte ici...">Bonjour ! Python parle directement depuis le navigateur.</textarea>
-    <button id="btnTalk" disabled>🔊 Talk</button>
+    <textarea id="textEdit" placeholder="Appuyez sur « Parler » et dictez votre texte..."></textarea>
+    <div id="interim"></div>
+
+    <div class="buttons">
+        <button id="btnMic" disabled>🎤 Parler</button>
+        <button id="btnClear">Effacer</button>
+    </div>
 
     <script>
         const host = window.location.hostname;
@@ -82,33 +94,88 @@
 
     <!-- LOGIQUE PYTHON PUR -->
     <script type="text/python" id="code-python">
-        import re
         import js
         from pyodide.ffi import create_proxy
 
-        text_edit = js.document.getElementById("textEdit")
-        btn_talk  = js.document.getElementById("btnTalk")
         statut    = js.document.getElementById("statut")
+        text_edit = js.document.getElementById("textEdit")
+        interim   = js.document.getElementById("interim")
+        btn_mic   = js.document.getElementById("btnMic")
+        btn_clear = js.document.getElementById("btnClear")
 
-        def talk(event):
-            texte = text_edit.value.strip()
-            if not texte:
-                return
+        # Récupération de l'API Chrome (standard ou préfixée webkit)
+        SpeechRec = getattr(js.window, "SpeechRecognition", None) or getattr(js.window, "webkitSpeechRecognition", None)
 
-            # Coupe la lecture précédente si un texte est déjà en cours
-            js.window.speechSynthesis.cancel()
+        if SpeechRec is None:
+            statut.textContent = "Reconnaissance vocale non supportée par ce navigateur (utilisez Chrome)."
+        else:
+            rec = SpeechRec.new()
+            rec.lang = "fr-FR"
+            rec.continuous = True
+            rec.interimResults = True
 
-            # Découpe par phrases en Python (évite la coupure des 15s sur Chrome)
-            phrases = [p.strip() for p in re.split(r'(?<=[.!?])\s+|\n+', texte) if p.strip()]
+            en_ecoute = False
 
-            for phrase in phrases:
-                enonce = js.SpeechSynthesisUtterance.new(phrase)
-                enonce.lang = "fr-FR"
-                js.window.speechSynthesis.speak(enonce)
+            def toggle_mic(event):
+                global en_ecoute
+                if en_ecoute:
+                    rec.stop()
+                else:
+                    rec.start()
 
-        btn_talk.addEventListener("click", create_proxy(talk))
-        btn_talk.disabled = False
-        statut.textContent = "Python prêt !"
+            def on_start(event):
+                global en_ecoute
+                en_ecoute = True
+                btn_mic.textContent = "⏹ Arrêter"
+                btn_mic.classList.add("listening")
+                interim.textContent = "Écoute en cours..."
+
+            def on_end(event):
+                global en_ecoute
+                en_ecoute = False
+                btn_mic.textContent = "🎤 Parler"
+                btn_mic.classList.remove("listening")
+                interim.textContent = ""
+
+            def on_result(event):
+                texte_final = ""
+                texte_cours = ""
+
+                # Parcours des résultats renvoyés par Chrome
+                for i in range(event.resultIndex, event.results.length):
+                    res = event.results[i]
+                    morceau = res[0].transcript
+                    if res.isFinal:
+                        texte_final += morceau
+                    else:
+                        texte_cours += morceau
+
+                if texte_final:
+                    actuel = text_edit.value
+                    sep = " " if (actuel and not actuel.endswith((" ", "\n"))) else ""
+                    text_edit.value = actuel + sep + texte_final.strip()
+                    text_edit.scrollTop = text_edit.scrollHeight
+
+                interim.textContent = f"En cours : {texte_cours}" if texte_cours else ""
+
+            def on_error(event):
+                interim.textContent = f"Erreur micro : {event.error}"
+
+            # Branchement des événements Chrome sur nos fonctions Python
+            rec.onstart  = create_proxy(on_start)
+            rec.onend    = create_proxy(on_end)
+            rec.onresult = create_proxy(on_result)
+            rec.onerror  = create_proxy(on_error)
+
+            btn_mic.addEventListener("click", create_proxy(toggle_mic))
+            btn_mic.disabled = False
+            statut.textContent = "Python et micro prêts !"
+
+        def effacer(event):
+            text_edit.value = ""
+            interim.textContent = ""
+
+        btn_clear.addEventListener("click", create_proxy(effacer))
     </script>
 
 </body>
